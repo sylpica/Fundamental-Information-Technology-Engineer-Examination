@@ -103,4 +103,53 @@ describe('バックアップ', () => {
     expect(b.data.settings.fontScale).toBe(DEFAULT_SETTINGS.fontScale);
     expect(b.data.settings.theme).toBe(DEFAULT_SETTINGS.theme);
   });
+
+  it('出題順シャッフル設定は既定でオンで、バックアップで保持される', () => {
+    expect(DEFAULT_SETTINGS.shuffleQuestions).toBe(true);
+    const b = parseBackup(JSON.stringify(makeBackup({ ...data, settings: { ...DEFAULT_SETTINGS, shuffleQuestions: false } }, '1')), DEFAULT_SETTINGS);
+    expect(b.data.settings.shuffleQuestions).toBe(false);
+  });
+
+  it('用語のお気に入りは往復で保持され、不正な要素は取り除かれる', () => {
+    const withFav = { ...data, termFavorites: ['t-0123abcd', 't-0123abcd', 'bad id!', 42 as never] };
+    const b = parseBackup(JSON.stringify(makeBackup(withFav, '1')), DEFAULT_SETTINGS);
+    expect(b.data.termFavorites).toEqual(['t-0123abcd']);
+    // 旧バージョンのバックアップ（項目なし）も読み込める
+    const old = parseBackup(JSON.stringify(makeBackup(data, '1')), DEFAULT_SETTINGS);
+    expect(old.data.termFavorites).toEqual([]);
+  });
+});
+
+describe('用語のお気に入りの保存', () => {
+  it('再読み込み後も残り、インポートと初期化で置き換わる', async () => {
+    const s = new Store();
+    await s.init();
+    s.toggleTermFavorite('t-0123abcd');
+    s.toggleTermFavorite('t-5678efab');
+    s.toggleTermFavorite('t-5678efab');
+    expect([...s.termFavorites]).toEqual(['t-0123abcd']);
+    await flush();
+    const t = new Store();
+    await t.init();
+    expect([...t.termFavorites]).toEqual(['t-0123abcd']);
+    await t.replaceAll({ answers: [], states: [], exams: [], reports: [], settings: { ...DEFAULT_SETTINGS }, termFavorites: ['t-9abcdef0'] });
+    expect([...t.termFavorites]).toEqual(['t-9abcdef0']);
+    await t.clearAll();
+    expect(t.termFavorites.size).toBe(0);
+  });
+});
+
+describe('出題順シャッフル設定と出題順', () => {
+  it('オフのときは選ばれた問題が教材の並び順になる', async () => {
+    const { store } = await import('../../src/data/store');
+    const { pick } = await import('../../src/app/session');
+    const { makePool } = await import('./helpers');
+    const pool = makePool(['1'], 12);
+    store.settings.shuffleQuestions = false;
+    const off = pick(pool, 'random', pool.length);
+    expect(off.map((q) => q.id)).toEqual(pool.map((q) => q.id));
+    store.settings.shuffleQuestions = true;
+    const on = pick(pool, 'random', pool.length);
+    expect(new Set(on.map((q) => q.id))).toEqual(new Set(pool.map((q) => q.id)));
+  });
 });

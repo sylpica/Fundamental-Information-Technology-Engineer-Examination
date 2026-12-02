@@ -15,9 +15,6 @@ export interface Source {
   title: string;
   url?: string;
   year?: number;
-  /** IPA 問題の試験名（例：令和5年度 科目A 公開問題）と問番号。出典表示に使う */
-  examName?: string;
-  questionNo?: number;
   terms: string;
   termsCheckedAt: string;
   modified: boolean;
@@ -214,6 +211,8 @@ export interface Settings {
   theme: 'system' | 'light' | 'dark';
   reduceMotion: boolean;
   shuffleChoices: boolean;
+  /** 演習の問題の出題順をシャッフルする（オフのときは教材の並び順で出題） */
+  shuffleQuestions: boolean;
   quickBInput: boolean;
   defaultCount: number;
   onboarded: boolean;

@@ -14,6 +14,14 @@ export interface BackupData {
   settings: Settings;
   reports: ProblemReport[];
   session?: SessionState | null;
+  /** 用語のお気に入り（用語ID）。旧バージョンのバックアップには無いため任意 */
+  termFavorites?: string[];
+}
+
+/** 用語のお気に入り一覧の検証。不正な要素は取り除く（この項目の不備でバックアップ全体は拒否しない） */
+export function cleanTermFavorites(x: unknown): string[] {
+  if (!Array.isArray(x)) return [];
+  return [...new Set(x.filter((v): v is string => isStr(v) && ID_RE.test(v)))].slice(0, 100000);
 }
 
 export interface BackupFile {
@@ -95,6 +103,7 @@ export function cleanSettings(x: unknown, defaults: Settings): Settings {
   if (x.theme === 'system' || x.theme === 'light' || x.theme === 'dark') s.theme = x.theme;
   if (isBool(x.reduceMotion)) s.reduceMotion = x.reduceMotion;
   if (isBool(x.shuffleChoices)) s.shuffleChoices = x.shuffleChoices;
+  if (isBool(x.shuffleQuestions)) s.shuffleQuestions = x.shuffleQuestions;
   if (isBool(x.quickBInput)) s.quickBInput = x.quickBInput;
   if (isNum(x.defaultCount) && [5, 10, 20, 50].includes(x.defaultCount)) s.defaultCount = x.defaultCount;
   if (isBool(x.onboarded)) s.onboarded = x.onboarded;
@@ -174,6 +183,7 @@ export function parseBackup(text: string, defaults: Settings): BackupFile {
     settings: cleanSettings(d.settings ?? {}, defaults),
     reports: ((d.reports ?? []) as unknown[]).map(cleanReport),
     session: null,
+    termFavorites: cleanTermFavorites(d.termFavorites),
   };
   return {
     app: BACKUP_APP,

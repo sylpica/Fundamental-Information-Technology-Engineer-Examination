@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useApp, useStore } from '../app/context';
+import { navigate } from '../app/router';
 import { pick, startSession } from '../app/session';
 import type { SelectMode } from '../lib/selection';
 import type { Question } from '../types';
@@ -32,7 +33,7 @@ export function CategoryChips({ cats, selected, onChange }: { cats: string[]; se
 }
 
 export default function PracticeSetup() {
-  const { content, categoryName } = useApp();
+  const { content } = useApp();
   const st = useStore();
   const [subject, setSubject] = useState<'all' | 'A' | 'B'>('all');
   const [cats, setCats] = useState<string[]>([]);
@@ -68,9 +69,26 @@ export default function PracticeSetup() {
     if (!startSession('practice', '高難度特訓', qs)) alert('条件に合う問題がありません。条件を変えてください。');
   };
 
+  const suspended = st.session && st.session.index < st.session.questionIds.length ? st.session : null;
+
   return (
     <div className="stack">
       <h1 tabIndex={-1}>問題演習</h1>
+      {suspended && (
+        <div className="card">
+          <h2 style={{ marginTop: 0 }}>中断中の演習</h2>
+          <p className="small muted">{suspended.title}（{suspended.index + 1}/{suspended.questionIds.length}問目・{suspended.results.filter((r) => r !== null).length}問回答済み）</p>
+          <div className="row">
+            <button className="btn primary" onClick={() => navigate('/session')}>再開する</button>
+            <button className="btn" onClick={() => { if (confirm('中断中の演習を破棄しますか？（回答履歴は消えません）')) st.saveSession(null); }}>破棄する</button>
+          </div>
+        </div>
+      )}
+      <div className="card">
+        <h2 style={{ marginTop: 0 }}>高難度特訓</h2>
+        <p className="small muted">応用・高難度の問題だけを出題します（出題範囲は通常と同じシラバスの範囲内です）。下の科目・分野・問題数の設定が使えます。本番形式の模擬試験には高難度の問題は含まれません。</p>
+        <button className="btn primary block" onClick={startHard} disabled={hardPool.length === 0}>高難度特訓を始める（対象 {hardPool.length}問）</button>
+      </div>
       <div className="card">
         <div className="field">
           <span className="label">科目</span>
@@ -80,10 +98,10 @@ export default function PracticeSetup() {
             ))}
           </div>
         </div>
-        <details className="field">
-          <summary>分野：{cats.length === 0 ? 'すべて' : cats.map(categoryName).join('、')}</summary>
+        <div className="field">
+          <span className="label">分野</span>
           <CategoryChips cats={allCats} selected={cats} onChange={setCats} />
-        </details>
+        </div>
         <div className="field">
           <label htmlFor="mode">出題方法</label>
           <select id="mode" value={mode} onChange={(e) => setMode(e.target.value as SelectMode)}>
@@ -96,6 +114,9 @@ export default function PracticeSetup() {
           <div className="segmented" role="group" aria-label="問題数">
             {[5, 10, 20, 50].map((n) => <button key={n} aria-pressed={count === n} onClick={() => setCount(n)}>{n}問</button>)}
           </div>
+        </div>
+        <div className="field">
+          <label className="row"><input type="checkbox" checked={st.settings.shuffleQuestions} onChange={(e) => st.updateSettings({ shuffleQuestions: e.target.checked })} /> 問題の出題順をシャッフルする（オフのときは教材の並び順で出題します）</label>
         </div>
         <details>
           <summary>詳細な条件</summary>
@@ -123,11 +144,6 @@ export default function PracticeSetup() {
         </details>
         <p className="small muted">対象：{pool.length}問</p>
         <button className="btn primary lg block" onClick={start} disabled={pool.length === 0}>開始する</button>
-      </div>
-      <div className="card">
-        <h2 style={{ marginTop: 0 }}>高難度特訓</h2>
-        <button className="btn block" onClick={startHard} disabled={hardPool.length === 0}>応用・高難度だけで始める（対象 {hardPool.length}問）</button>
-        <p className="xsmall muted" style={{ margin: '8px 0 0' }}>上の科目・分野・問題数の設定を使います。出題範囲は通常と同じシラバスの範囲内で、本番形式の模擬試験には高難度の問題は含まれません。</p>
       </div>
     </div>
   );

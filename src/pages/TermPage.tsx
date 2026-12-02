@@ -1,12 +1,14 @@
-import { useApp } from '../app/context';
+import { useApp, useStore } from '../app/context';
 import { Link } from '../app/router';
 import { startSession } from '../app/session';
+import { IStar } from '../components/Icons';
 import { RichText } from '../components/RichText';
 import { normalizeForCompare } from '../lib/text';
 import type { Question } from '../types';
 
 export default function TermPage({ id }: { id?: string }) {
   const { content } = useApp();
+  const st = useStore();
   const t = id ? content!.termById.get(id) : undefined;
   if (!t) return <div className="card"><h1 tabIndex={-1}>用語が見つかりません</h1><Link to="/dict">辞典へ</Link></div>;
   const find = (name: string) => content!.glossary.find((g) => normalizeForCompare(g.term) === normalizeForCompare(name) || (g as { aliases?: string[] }).aliases?.some((a) => normalizeForCompare(a) === normalizeForCompare(name)));
@@ -24,6 +26,11 @@ export default function TermPage({ id }: { id?: string }) {
             {t.japanese && <p className="small" style={{ margin: 0 }}>日本語訳：{t.japanese}</p>}
           </div>
         )}
+        <div className="toolbar" style={{ marginTop: 12 }}>
+          <button type="button" className="icon-btn" aria-pressed={st.termFavorites.has(t.id)} onClick={() => st.toggleTermFavorite(t.id)}>
+            <IStar fill={st.termFavorites.has(t.id) ? 'currentColor' : 'none'} />お気に入り
+          </button>
+        </div>
         {t.words && t.words.length > 0 && (
           <div className="table-wrap" style={{ marginTop: 10 }}>
             <table className="word-table">

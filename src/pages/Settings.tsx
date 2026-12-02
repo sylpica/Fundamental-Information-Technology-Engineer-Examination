@@ -86,6 +86,7 @@ export default function SettingsPage() {
         </div>
         <label className="row field"><input type="checkbox" checked={s.reduceMotion} onChange={(e) => st.updateSettings({ reduceMotion: e.target.checked })} />アニメーションを減らす</label>
         <label className="row field"><input type="checkbox" checked={s.shuffleChoices} onChange={(e) => st.updateSettings({ shuffleChoices: e.target.checked })} />選択肢の順番を毎回入れ替える（IPA 公開問題と順番に意味がある問題は入れ替えません）</label>
+        <label className="row field"><input type="checkbox" checked={s.shuffleQuestions} onChange={(e) => st.updateSettings({ shuffleQuestions: e.target.checked })} />問題の出題順をシャッフルする（オフのときは教材の並び順で出題します）</label>
       </section>
 
       <section className="card">

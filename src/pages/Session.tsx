@@ -1,11 +1,11 @@
 // 演習セッション（一問一答）。途中で閉じても store.session に保存され、続きから再開できる。
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useStore } from '../app/context';
 import { Link, navigate } from '../app/router';
 import { QuestionCard } from '../components/QuestionCard';
 import { startSession, foundationsFor } from '../app/session';
 import { IArrowR } from '../components/Icons';
-import { leadSentence } from '../components/Explanation';
+import { stripMarkup } from '../components/Explanation';
 import type { Question } from '../types';
 
 export default function SessionPage() {
@@ -87,7 +87,10 @@ export default function SessionPage() {
     <div>
       <div className="row between" style={{ marginBottom: 10 }}>
         <h1 tabIndex={-1} style={{ margin: 0, fontSize: '1.05em' }}>{s.title}</h1>
-        <button className="btn sm ghost" onClick={() => navigate('/')}>中断する</button>
+        <div className="row">
+          <button className="btn sm ghost" onClick={() => navigate('/')}>中断する</button>
+          <button className="btn sm ghost" onClick={() => st.saveSession({ ...s, index: qs.length })}>終了する</button>
+        </div>
       </div>
       <div className="progress" aria-hidden="true" style={{ marginBottom: 14 }}><span style={{ width: `${(s.index / qs.length) * 100}%` }} /></div>
       <QuestionCard
@@ -114,6 +117,8 @@ export default function SessionPage() {
   );
 }
 
+type ResultFilter = 'all' | 'correct' | 'wrong' | 'unanswered' | 'favorite';
+
 function Summary() {
   const { content, categoryName } = useApp();
   const st = useStore();
@@ -123,6 +128,24 @@ function Summary() {
   const wrong = qs.filter((_, i) => s.results[i] === false);
   const hardWrong = wrong.filter((q) => q.difficulty >= 3);
   const foundations = hardWrong.length ? foundationsFor(hardWrong, content!.questions) : [];
+  const [filter, setFilter] = useState<ResultFilter>('all');
+  const statusOf = (i: number): Exclude<ResultFilter, 'all' | 'favorite'> => (s.results[i] === true ? 'correct' : s.results[i] === false ? 'wrong' : 'unanswered');
+  const counts: Record<ResultFilter, number> = {
+    all: qs.length,
+    correct,
+    wrong: wrong.length,
+    unanswered: s.results.filter((r) => r === null).length,
+    favorite: qs.filter((q) => st.states.get(q.id)?.favorite).length,
+  };
+  const shown = qs.map((q, i) => ({ q, i })).filter(({ q, i }) =>
+    filter === 'all' ? true : filter === 'favorite' ? Boolean(st.states.get(q.id)?.favorite) : statusOf(i) === filter);
+  const FILTERS: { v: ResultFilter; label: string }[] = [
+    { v: 'all', label: 'すべて' },
+    { v: 'correct', label: '正解' },
+    { v: 'wrong', label: '不正解' },
+    { v: 'unanswered', label: '未回答' },
+    { v: 'favorite', label: 'お気に入り' },
+  ];
   return (
     <div className="stack">
       <div className="card">
@@ -133,16 +156,36 @@ function Summary() {
           <div className="stat"><span className="v">{st.answersToday()}</span><span className="k">今日の回答数</span></div>
         </div>
       </div>
-      {wrong.length > 0 && (
-        <div className="card">
-          <h2>間違えた問題</h2>
-          <ul className="list">
-            {wrong.map((q) => (
-              <li key={q.id}><Link className="item" to={`/q/${q.id}`}><span className="grow"><span className="xsmall muted">{categoryName(q.category)}</span><br /><span className="small">{leadSentence(q.questionText)}</span></span></Link></li>
-            ))}
-          </ul>
+      <div className="card">
+        <h2>この演習の問題</h2>
+        <div className="chips" role="group" aria-label="結果の絞り込み" style={{ marginBottom: 8 }}>
+          {FILTERS.map((f) => (
+            <button key={f.v} className="chip" aria-pressed={filter === f.v} onClick={() => setFilter(f.v)}>{f.label}（{counts[f.v]}）</button>
+          ))}
         </div>
-      )}
+        {shown.length === 0 ? (
+          <p className="small muted">該当する問題はありません。</p>
+        ) : (
+          <ul className="list">
+            {shown.map(({ q, i }) => {
+              const stt = statusOf(i);
+              const fav = Boolean(st.states.get(q.id)?.favorite);
+              return (
+                <li key={q.id}>
+                  <Link className="item" to={`/q/${q.id}`}>
+                    <span className="grow">
+                      <span className={stt === 'correct' ? 'tag ok' : stt === 'wrong' ? 'tag ng' : 'tag'}>{stt === 'correct' ? '正解' : stt === 'wrong' ? '不正解' : '未回答'}</span>
+                      {fav && <span className="tag primary" style={{ marginLeft: 6 }}>★ お気に入り</span>}
+                      <span className="xsmall muted" style={{ marginLeft: 6 }}>{categoryName(q.category)}</span>
+                      <br /><span className="small">{stripMarkup(q.questionText).slice(0, 80)}</span>
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
       <div className="grid two">
         {wrong.length > 0 && (
           <button className="btn primary lg" onClick={() => startSession('review', '間違えた問題の解き直し', wrong)}>間違えた問題を解き直す</button>

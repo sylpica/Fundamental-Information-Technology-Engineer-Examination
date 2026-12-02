@@ -2,7 +2,7 @@
 // IndexedDB が使えない環境（一部のプライベートブラウズなど）ではメモリのみで動作し、その旨を画面に表示する。
 import { openDB, type IDBPDatabase } from 'idb';
 import type { AnswerRecord, ExamRecord, ProblemReport, QuestionState, SessionState, Settings, Understanding } from '../types';
-import { cleanAnswer, cleanExam, cleanReport, cleanSession, cleanSettings, cleanState, MEMO_MAX, type BackupData } from '../lib/backup';
+import { cleanAnswer, cleanExam, cleanReport, cleanSession, cleanSettings, cleanState, cleanTermFavorites, MEMO_MAX, type BackupData } from '../lib/backup';
 import type { Question } from '../types';
 
 const DB_NAME = 'fe-study';
@@ -13,6 +13,7 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'system',
   reduceMotion: false,
   shuffleChoices: true,
+  shuffleQuestions: true,
   quickBInput: false,
   defaultCount: 10,
   onboarded: false,
@@ -32,6 +33,8 @@ export class Store {
   reports: ProblemReport[] = [];
   settings: Settings = { ...DEFAULT_SETTINGS };
   session: SessionState | null = null;
+  /** 用語のお気に入り（用語ID） */
+  termFavorites = new Set<string>();
   private listeners = new Set<Listener>();
   private version = 0;
 
@@ -58,14 +61,16 @@ export class Store {
           db.createObjectStore('kv');
         },
       });
-      const [answers, states, exams, reports, settings, session] = await Promise.all([
+      const [answers, states, exams, reports, settings, session, termFavorites] = await Promise.all([
         this.db.getAll('answers'),
         this.db.getAll('states'),
         this.db.getAll('exams'),
         this.db.getAll('reports'),
         this.db.get('kv', 'settings'),
         this.db.get('kv', 'session'),
+        this.db.get('kv', 'termFavorites'),
       ]);
+      this.termFavorites = new Set(cleanTermFavorites(termFavorites));
       this.ignoredRecords = 0;
       const keep = <T,>(rows: unknown[], f: (x: unknown, i: number) => T): T[] => {
         const out: T[] = [];
@@ -181,6 +186,13 @@ export class Store {
     this.putState({ ...this.getState(qid), understanding: u });
     this.emit();
   }
+  toggleTermFavorite(termId: string) {
+    if (this.termFavorites.has(termId)) this.termFavorites.delete(termId);
+    else this.termFavorites.add(termId);
+    const arr = [...this.termFavorites];
+    void this.write((db) => db.put('kv', arr, 'termFavorites'));
+    this.emit();
+  }
   toggleFavorite(qid: string) {
     const s = this.getState(qid);
     this.putState({ ...s, favorite: !s.favorite });
@@ -243,6 +255,7 @@ export class Store {
       settings: this.settings,
       reports: this.reports,
       session: this.session,
+      termFavorites: [...this.termFavorites],
     };
   }
 
@@ -254,6 +267,7 @@ export class Store {
     this.reports = [...d.reports];
     this.settings = { ...DEFAULT_SETTINGS, ...d.settings };
     this.session = d.session ?? null;
+    this.termFavorites = new Set(cleanTermFavorites(d.termFavorites));
     if (this.db) {
       const tx = this.db.transaction(['answers', 'states', 'exams', 'reports', 'kv'], 'readwrite');
       await Promise.all([
@@ -272,6 +286,7 @@ export class Store {
       for (const r of this.reports) await tx.objectStore('reports').put(r);
       await tx.objectStore('kv').put(this.settings, 'settings');
       if (this.session) await tx.objectStore('kv').put(this.session, 'session');
+      await tx.objectStore('kv').put([...this.termFavorites], 'termFavorites');
       await tx.done;
     }
     this.emit();

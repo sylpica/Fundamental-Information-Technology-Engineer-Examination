@@ -27,13 +27,19 @@ export function startSession(mode: AnswerRecord['mode'], title: string, qs: Ques
 }
 
 export function pick(pool: Question[], mode: SelectMode, count: number): Question[] {
-  return selectQuestions(pool, store.states, {
+  const picked = selectQuestions(pool, store.states, {
     mode,
     count,
     now: Date.now(),
     rand: mulberry32(randomSeed()),
     recentIds: store.recentIds(),
   });
+  // 出題順シャッフルがオフのときは、選ばれた問題を教材（プール）の並び順で提示する
+  if (!store.settings.shuffleQuestions) {
+    const order = new Map(pool.map((q, i) => [q.id, i]));
+    picked.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+  }
+  return picked;
 }
 
 /**
