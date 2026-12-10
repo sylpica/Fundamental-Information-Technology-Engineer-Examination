@@ -100,18 +100,19 @@ export class Store {
       try { this.settings = cleanSettings(settings ?? {}, DEFAULT_SETTINGS); } catch { this.settings = { ...DEFAULT_SETTINGS }; this.ignoredRecords++; }
       this.session = null;
       this.sessions = new Map();
-      const putSession = (raw: unknown) => {
-        if (raw === undefined) return;
+      const putSession = (raw: unknown): boolean => {
+        if (raw === undefined) return false;
         try {
           const s = cleanSession(raw);
           const prev = this.sessions.get(s.mode);
           if (!prev || s.createdAt >= prev.createdAt) this.sessions.set(s.mode, s);
-        } catch { this.ignoredRecords++; }
+          return true;
+        } catch { this.ignoredRecords++; return false; }
       };
       (modeSessions as unknown[]).forEach(putSession);
       // 旧形式（モード共通の 'session' キー）からの自動移行：モード別キーへ移して旧キーを消す
-      if (legacySession !== undefined) {
-        putSession(legacySession);
+      // 形式が不正な記録は「無視した記録は削除しない」原則どおり旧キーを残し、件数表示を再読み込み後も安定させる
+      if (legacySession !== undefined && putSession(legacySession)) {
         void this.write(async (db) => {
           for (const s of this.sessions.values()) await db.put('kv', s, sessionKey(s.mode));
           await db.delete('kv', 'session');
