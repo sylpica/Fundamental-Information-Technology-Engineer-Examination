@@ -41,6 +41,7 @@ export default function PracticeSetup() {
   const [includeDeep, setIncludeDeep] = useState(false);
   const [source, setSource] = useState<'all' | 'ipa' | 'original'>('all');
   const [levels, setLevels] = useState<number[]>([]);
+  const [orderMode, setOrderMode] = useState<'shuffle' | 'easy' | 'hard'>('shuffle');
   const [count, setCount] = useState(st.settings.defaultCount);
 
   const allCats = useMemo(() => {
@@ -49,15 +50,26 @@ export default function PracticeSetup() {
     return [...s].sort((a, b) => (a.startsWith('B') ? 100 : Number(a)) - (b.startsWith('B') ? 100 : Number(b)) || a.localeCompare(b));
   }, [content, subject]);
 
-  const pool = useMemo(() => content!.questions.filter((q: Question) =>
+  const basePool = useMemo(() => content!.questions.filter((q: Question) =>
     (subject === 'all' || q.subject === subject) &&
     (cats.length === 0 || cats.includes(q.category)) &&
     (includeDeep || q.depth === 'quick') &&
-    (levels.length === 0 || levels.includes(q.difficulty)) &&
-    (source === 'all' || q.source.kind === source)), [content, subject, cats, includeDeep, source, levels]);
+    (source === 'all' || q.source.kind === source)), [content, subject, cats, includeDeep, source]);
+  const levelCounts = useMemo(() => {
+    const m = new Map<number, number>();
+    for (const q of basePool) m.set(q.difficulty, (m.get(q.difficulty) ?? 0) + 1);
+    return m;
+  }, [basePool]);
+  const pool = useMemo(() => levels.length === 0 ? basePool : basePool.filter((q: Question) => levels.includes(q.difficulty)), [basePool, levels]);
+
+  const applyOrder = (qs: Question[]) => {
+    if (orderMode === 'shuffle') return qs;
+    // pick() の時点でシャッフル済みなので、安定ソートすれば同じ難易度の中ではランダムな並びが保たれる
+    return [...qs].sort((a, b) => orderMode === 'easy' ? a.difficulty - b.difficulty : b.difficulty - a.difficulty);
+  };
 
   const start = () => {
-    const qs = pick(pool, mode, count);
+    const qs = applyOrder(pick(pool, mode, count));
     if (!startSession('practice', MODES.find((m) => m.v === mode)!.label + '演習', qs)) {
       alert('条件に合う問題がありません。条件を変えてください。');
     }
@@ -65,11 +77,12 @@ export default function PracticeSetup() {
 
   const hardPool = useMemo(() => content!.questions.filter((q: Question) => q.difficulty >= 3 && (subject === 'all' || q.subject === subject) && (cats.length === 0 || cats.includes(q.category)) && (includeDeep || q.depth === 'quick')), [content, subject, cats, includeDeep]);
   const startHard = () => {
-    const qs = pick(hardPool, 'standard', count);
+    const qs = applyOrder(pick(hardPool, 'standard', count));
     if (!startSession('practice', '高難度特訓', qs)) alert('条件に合う問題がありません。条件を変えてください。');
   };
 
-  const suspended = st.session && st.session.index < st.session.questionIds.length ? st.session : null;
+  const suspendedRaw = st.sessions.get('practice');
+  const suspended = suspendedRaw && suspendedRaw.index < suspendedRaw.questionIds.length ? suspendedRaw : null;
 
   return (
     <div className="stack">
@@ -79,8 +92,8 @@ export default function PracticeSetup() {
           <h2 style={{ marginTop: 0 }}>中断中の演習</h2>
           <p className="small muted">{suspended.title}（{suspended.index + 1}/{suspended.questionIds.length}問目・{suspended.results.filter((r) => r !== null).length}問回答済み）</p>
           <div className="row">
-            <button className="btn primary" onClick={() => navigate('/session')}>再開する</button>
-            <button className="btn" onClick={() => { if (confirm('中断中の演習を破棄しますか？（回答履歴は消えません）')) st.saveSession(null); }}>破棄する</button>
+            <button className="btn primary" onClick={() => { st.activateSession(suspended); navigate('/session'); }}>再開する</button>
+            <button className="btn" onClick={() => { if (confirm('中断中の演習を破棄しますか？（回答履歴は消えません）')) st.discardSession('practice'); }}>破棄する</button>
           </div>
         </div>
       )}
@@ -129,9 +142,18 @@ export default function PracticeSetup() {
               <button className="chip" aria-pressed={levels.length === 0} onClick={() => setLevels([])}>すべて</button>
               {[[1, '基礎'], [2, '標準'], [3, '応用'], [4, '高難度']].map(([n, l]) => (
                 <button key={n} className="chip" aria-pressed={levels.includes(n as number)}
-                  onClick={() => setLevels(levels.includes(n as number) ? levels.filter((x) => x !== n) : [...levels, n as number])}>{l}</button>
+                  onClick={() => setLevels(levels.includes(n as number) ? levels.filter((x) => x !== n) : [...levels, n as number])}>{l}（{levelCounts.get(n as number) ?? 0}）</button>
               ))}
             </div>
+          </div>
+          <div className="field">
+            <span className="label">出題順</span>
+            <div className="segmented" role="group" aria-label="出題順">
+              <button aria-pressed={orderMode === 'shuffle'} onClick={() => setOrderMode('shuffle')}>シャッフル</button>
+              <button aria-pressed={orderMode === 'easy'} onClick={() => setOrderMode('easy')}>易しい順</button>
+              <button aria-pressed={orderMode === 'hard'} onClick={() => setOrderMode('hard')}>難しい順</button>
+            </div>
+            <span className="small muted">易しい順・難しい順でも、同じ難易度の問題どうしの並びはシャッフルされます。</span>
           </div>
           <div className="field">
             <span className="label">出典</span>

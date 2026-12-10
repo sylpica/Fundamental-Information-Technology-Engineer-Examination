@@ -21,6 +21,10 @@ export const DEFAULT_SETTINGS: Settings = {
 
 type Listener = () => void;
 
+/** 中断セッションをモード別に保持するためのモード一覧（模擬試験は exams 側で別管理） */
+const SESSION_MODES: SessionState['mode'][] = ['practice', 'review', 'quickB', 'deep', 'lesson'];
+const sessionKey = (mode: SessionState['mode']) => `session:${mode}`;
+
 export class Store {
   private db: IDBPDatabase | null = null;
   persistent = false;
@@ -32,7 +36,10 @@ export class Store {
   exams: ExamRecord[] = [];
   reports: ProblemReport[] = [];
   settings: Settings = { ...DEFAULT_SETTINGS };
+  /** 現在表示中のセッション（Session 画面が使う） */
   session: SessionState | null = null;
+  /** モード別の中断セッション。モードを切り替えて別の学習を始めても、他モードの中断データは消えない */
+  sessions = new Map<SessionState['mode'], SessionState>();
   /** 用語のお気に入り（用語ID） */
   termFavorites = new Set<string>();
   private listeners = new Set<Listener>();
@@ -61,7 +68,7 @@ export class Store {
           db.createObjectStore('kv');
         },
       });
-      const [answers, states, exams, reports, settings, session, termFavorites] = await Promise.all([
+      const [answers, states, exams, reports, settings, legacySession, termFavorites, modeSessions] = await Promise.all([
         this.db.getAll('answers'),
         this.db.getAll('states'),
         this.db.getAll('exams'),
@@ -69,6 +76,7 @@ export class Store {
         this.db.get('kv', 'settings'),
         this.db.get('kv', 'session'),
         this.db.get('kv', 'termFavorites'),
+        Promise.all(SESSION_MODES.map((m) => this.db!.get('kv', sessionKey(m)))),
       ]);
       this.termFavorites = new Set(cleanTermFavorites(termFavorites));
       this.ignoredRecords = 0;
@@ -91,8 +99,26 @@ export class Store {
       this.reports = keep(reports as unknown[], cleanReport).sort((a, b) => b.createdAt - a.createdAt);
       try { this.settings = cleanSettings(settings ?? {}, DEFAULT_SETTINGS); } catch { this.settings = { ...DEFAULT_SETTINGS }; this.ignoredRecords++; }
       this.session = null;
-      if (session !== undefined) {
-        try { this.session = cleanSession(session); } catch { this.ignoredRecords++; }
+      this.sessions = new Map();
+      const putSession = (raw: unknown) => {
+        if (raw === undefined) return;
+        try {
+          const s = cleanSession(raw);
+          const prev = this.sessions.get(s.mode);
+          if (!prev || s.createdAt >= prev.createdAt) this.sessions.set(s.mode, s);
+        } catch { this.ignoredRecords++; }
+      };
+      (modeSessions as unknown[]).forEach(putSession);
+      // 旧形式（モード共通の 'session' キー）からの自動移行：モード別キーへ移して旧キーを消す
+      if (legacySession !== undefined) {
+        putSession(legacySession);
+        void this.write(async (db) => {
+          for (const s of this.sessions.values()) await db.put('kv', s, sessionKey(s.mode));
+          await db.delete('kv', 'session');
+        });
+      }
+      if (this.sessions.size) {
+        this.session = [...this.sessions.values()].reduce((a, b) => (a.createdAt >= b.createdAt ? a : b));
       }
       this.persistent = true;
     } catch (e) {
@@ -124,8 +150,7 @@ export class Store {
       return ok ? (o as number[]) : Array.from({ length: n }, (_, i) => i);
     };
     let changed = false;
-    const s = this.session;
-    if (s) {
+    for (const s of [...this.sessions.values()]) {
       const idx = s.questionIds.map((id, i) => ({ id, i })).filter(({ id }) => byId.has(id));
       const bad = idx.length !== s.questionIds.length || idx.some(({ id, i }) => fixOrder(s.orders[i], byId.get(id)!) !== s.orders[i]);
       if (bad) {
@@ -139,7 +164,15 @@ export class Store {
           hidden: idx.map((k) => s.hidden[k.i]),
           index: Math.min(s.index, idx.length),
         };
-        this.saveSession(idx.length ? next : null);
+        if (idx.length) {
+          this.sessions.set(s.mode, next);
+          if (this.session?.id === s.id) this.session = next;
+          void this.write((db) => db.put('kv', next, sessionKey(s.mode)));
+        } else {
+          this.sessions.delete(s.mode);
+          if (this.session?.id === s.id) this.session = null;
+          void this.write((db) => db.delete('kv', sessionKey(s.mode)));
+        }
         changed = true;
       }
     }
@@ -218,8 +251,32 @@ export class Store {
   }
 
   saveSession(s: SessionState | null) {
+    if (s) {
+      this.session = s;
+      this.sessions.set(s.mode, s);
+      void this.write((db) => db.put('kv', s, sessionKey(s.mode)));
+    } else {
+      const cur = this.session;
+      this.session = null;
+      if (cur) {
+        this.sessions.delete(cur.mode);
+        void this.write((db) => db.delete('kv', sessionKey(cur.mode)));
+      }
+    }
+    this.emit();
+  }
+
+  /** 中断中セッションを表示対象にする（再開） */
+  activateSession(s: SessionState) {
     this.session = s;
-    void this.write((db) => (s ? db.put('kv', s, 'session') : db.delete('kv', 'session')));
+    this.emit();
+  }
+
+  /** 指定モードの中断セッションだけを破棄する（他モードの中断データは残る） */
+  discardSession(mode: SessionState['mode']) {
+    this.sessions.delete(mode);
+    if (this.session?.mode === mode) this.session = null;
+    void this.write((db) => db.delete('kv', sessionKey(mode)));
     this.emit();
   }
 
@@ -255,6 +312,7 @@ export class Store {
       settings: this.settings,
       reports: this.reports,
       session: this.session,
+      sessions: [...this.sessions.values()],
       termFavorites: [...this.termFavorites],
     };
   }
@@ -266,7 +324,10 @@ export class Store {
     this.exams = [...d.exams].sort((a, b) => a.startedAt - b.startedAt);
     this.reports = [...d.reports];
     this.settings = { ...DEFAULT_SETTINGS, ...d.settings };
-    this.session = d.session ?? null;
+    const sessionList = d.sessions ?? (d.session ? [d.session] : []);
+    this.sessions = new Map(sessionList.map((s) => [s.mode, s]));
+    this.session = d.session ?? (sessionList.length ? sessionList.reduce((a, b) => (a.createdAt >= b.createdAt ? a : b)) : null);
+    if (this.session && !this.sessions.has(this.session.mode)) this.sessions.set(this.session.mode, this.session);
     this.termFavorites = new Set(cleanTermFavorites(d.termFavorites));
     if (this.db) {
       const tx = this.db.transaction(['answers', 'states', 'exams', 'reports', 'kv'], 'readwrite');
@@ -285,6 +346,7 @@ export class Store {
       for (const e of this.exams) await tx.objectStore('exams').put(e);
       for (const r of this.reports) await tx.objectStore('reports').put(r);
       await tx.objectStore('kv').put(this.settings, 'settings');
+      for (const s of this.sessions.values()) await tx.objectStore('kv').put(s, sessionKey(s.mode));
       if (this.session) await tx.objectStore('kv').put(this.session, 'session');
       await tx.objectStore('kv').put([...this.termFavorites], 'termFavorites');
       await tx.done;

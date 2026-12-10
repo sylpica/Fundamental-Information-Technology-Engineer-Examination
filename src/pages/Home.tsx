@@ -27,7 +27,7 @@ export default function Home() {
   if (!content || !a) return null;
   const now = Date.now();
   const reviewCount = content.questions.filter((q) => isWeak(st.states.get(q.id)) || isReviewDue(st.states.get(q.id), now)).length;
-  const session = st.session && st.session.index < st.session.questionIds.length ? st.session : null;
+  const suspended = [...st.sessions.values()].filter((s) => s.index < s.questionIds.length).sort((a, b) => b.createdAt - a.createdAt);
   const inProgressExam = st.exams.find((e) => e.status === 'inProgress');
   const advice = st.settings.plan ? planAdvice(st.settings.plan, a, now) : null;
   const pct = (r: number | null) => (r === null ? '—' : `${Math.round(r * 100)}%`);
@@ -44,11 +44,11 @@ export default function Home() {
             <button key={n} className="chip" aria-pressed={count === n} onClick={() => { setCount(n); st.updateSettings({ defaultCount: n }); }}>{n}問</button>
           ))}
         </div>
-        {session && (
-          <button className="btn block" style={{ marginTop: 12 }} onClick={() => navigate('/session')}>
-            続きから：{session.title}（{session.index + 1}/{session.questionIds.length}問目）
+        {suspended.map((s) => (
+          <button key={s.id} className="btn block" style={{ marginTop: 12 }} onClick={() => { st.activateSession(s); navigate('/session'); }}>
+            続きから：{s.title}（{s.index + 1}/{s.questionIds.length}問目）
           </button>
-        )}
+        ))}
         {inProgressExam && (
           <button className="btn block" style={{ marginTop: 8 }} onClick={() => navigate('/exam/run')}>
             模擬試験を再開（科目{inProgressExam.kind}）
@@ -79,12 +79,12 @@ export default function Home() {
 
       <h2 className="section-title">学習メニュー</h2>
       <ul className="list card" style={{ padding: '4px 14px' }}>
-        <MenuItem to="/quick-b" icon={<ICode />} title="科目B 短時間学習" />
-        <MenuItem to="/deep" icon={<ICode />} title="計算・プログラム読解" />
-        <MenuItem to="/review" icon={<IReview />} title={`復習（${reviewCount}問）`} />
-        <MenuItem to="/exam" icon={<IExam />} title="模擬試験" />
-        <MenuItem to="/lessons" icon={<ILesson />} title="初心者向けプログラミング講座" />
-        <MenuItem to="/reference" icon={<IBook />} title="コンパクト参考書・用語辞典" />
+        <MenuItem to="/quick-b" icon={<ICode />} title="科目B 短時間学習" sub="擬似言語・アルゴリズム・セキュリティを単語帳感覚で" />
+        <MenuItem to="/deep" icon={<ICode />} title="計算・プログラム読解" sub="計算過程や変数の変化をじっくり追う問題（シミュレーター付き）" />
+        <MenuItem to="/review" icon={<IReview />} title={`復習（${reviewCount}問）`} sub="間違えた問題・理解度が低い問題・復習時期の問題" />
+        <MenuItem to="/exam" icon={<IExam />} title="模擬試験" sub="科目A 60問90分／科目B 20問100分（短縮版・時間無制限もあり）" />
+        <MenuItem to="/lessons" icon={<ILesson />} title="初心者向けプログラミング講座" sub="変数から再帰・整列まで、確認問題つきで段階的に" />
+        <MenuItem to="/reference" icon={<IBook />} title="コンパクト参考書・用語辞典" sub="シラバスの章立てで要点だけを整理" />
       </ul>
 
       <p className="small muted row" style={{ gap: 6 }}>
@@ -96,12 +96,12 @@ export default function Home() {
   );
 }
 
-function MenuItem({ to, icon, title }: { to: string; icon: React.ReactNode; title: string }) {
+function MenuItem({ to, icon, title, sub }: { to: string; icon: React.ReactNode; title: string; sub: string }) {
   return (
     <li>
       <Link to={to} className="item">
         <span style={{ color: 'var(--primary)' }}>{icon}</span>
-        <span className="grow"><strong>{title}</strong></span>
+        <span className="grow"><strong>{title}</strong><br /><span className="small muted">{sub}</span></span>
         <IChevron className="chev" width={18} />
       </Link>
     </li>

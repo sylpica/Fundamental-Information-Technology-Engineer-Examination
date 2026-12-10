@@ -1,5 +1,5 @@
 {
- "builtAt": "2026-11-11T04:11:49.914Z",
+ "builtAt": "2026-12-10T01:29:46.447Z",
  "totalAuthored": 2002,
  "published": 2002,
  "bySubject": {
@@ -12,14 +12,14 @@
   "original": 1898
  },
  "byDepth": {
-  "quick": 1758,
-  "deep": 244
+  "quick": 1738,
+  "deep": 224
  },
- "machineVerified": 604,
- "withSimulator": 204,
+ "machineVerified": 609,
+ "withSimulator": 203,
  "rejected": [],
  "checking": [],
- "glossaryTerms": 2714,
+ "glossaryTerms": 2712,
  "referenceChapters": 14,
  "lessons": 12,
  "coverage": {
@@ -28,5 +28,5 @@
  },
  "similarPairs": 0,
  "errors": 0,
- "warnings": 0
+ "warnings": 5
 }

@@ -14,6 +14,8 @@ export interface BackupData {
   settings: Settings;
   reports: ProblemReport[];
   session?: SessionState | null;
+  /** モード別の中断セッション一覧。旧バージョンのバックアップには無いため任意（その場合は session を使う） */
+  sessions?: SessionState[];
   /** 用語のお気に入り（用語ID）。旧バージョンのバックアップには無いため任意 */
   termFavorites?: string[];
 }
@@ -161,6 +163,20 @@ export function cleanSession(x: unknown): SessionState {
   };
 }
 
+/** モード別の中断セッションの検証。不正な要素は取り除き、モードごとに最新の1件だけを残す（この項目の不備でバックアップ全体は拒否しない） */
+export function cleanSessions(x: unknown): SessionState[] {
+  if (!Array.isArray(x)) return [];
+  const byMode = new Map<string, SessionState>();
+  for (const item of x) {
+    try {
+      const s = cleanSession(item);
+      const prev = byMode.get(s.mode);
+      if (!prev || s.createdAt >= prev.createdAt) byMode.set(s.mode, s);
+    } catch { /* 不正な要素は読み飛ばす */ }
+  }
+  return [...byMode.values()];
+}
+
 /** バックアップファイルの文字列を検証し、安全な値だけを取り出す */
 export function parseBackup(text: string, defaults: Settings): BackupFile {
   check(text.length <= MAX_BYTES, 'ファイルが大きすぎます');
@@ -182,9 +198,14 @@ export function parseBackup(text: string, defaults: Settings): BackupFile {
     exams: (d.exams as unknown[]).map(cleanExam),
     settings: cleanSettings(d.settings ?? {}, defaults),
     reports: ((d.reports ?? []) as unknown[]).map(cleanReport),
+    sessions: cleanSessions(d.sessions ?? (d.session ? [d.session] : [])),
     session: null,
     termFavorites: cleanTermFavorites(d.termFavorites),
   };
+  // 旧形式（session 単体）との互換：アクティブなセッションは最新のものとして session にも入れる
+  if (data.sessions!.length) {
+    data.session = data.sessions!.reduce((a, b) => (a.createdAt >= b.createdAt ? a : b));
+  }
   return {
     app: BACKUP_APP,
     schema: raw.schema,

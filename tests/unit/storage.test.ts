@@ -153,3 +153,77 @@ describe('出題順シャッフル設定と出題順', () => {
     expect(new Set(on.map((q) => q.id))).toEqual(new Set(pool.map((q) => q.id)));
   });
 });
+
+describe('モード別の中断セッション（N4）', () => {
+  const mkSession = (id: string, mode: 'practice' | 'quickB' | 'review', createdAt: number) => ({
+    id, mode, title: `${mode}の演習`, questionIds: ['A01-002'], index: 0,
+    orders: [[0, 1, 2, 3]], results: [null], chosen: [null], inputs: [null], hidden: [[]], createdAt,
+  });
+
+  it('別モードのセッションを始めても他モードの中断データが消えず、再読み込み後も両方残る', async () => {
+    const s = new Store();
+    await s.init();
+    s.saveSession(mkSession('p1', 'practice', 1));
+    s.saveSession(mkSession('q1', 'quickB', 2));
+    expect(s.sessions.get('practice')?.id).toBe('p1');
+    expect(s.sessions.get('quickB')?.id).toBe('q1');
+    expect(s.session?.id).toBe('q1'); // 表示対象は最後に始めたもの
+    await flush();
+    const t = new Store();
+    await t.init();
+    expect(t.sessions.get('practice')?.id).toBe('p1');
+    expect(t.sessions.get('quickB')?.id).toBe('q1');
+    // practice だけ破棄しても quickB は残る
+    t.discardSession('practice');
+    expect(t.sessions.has('practice')).toBe(false);
+    expect(t.sessions.get('quickB')?.id).toBe('q1');
+    await flush();
+    const u = new Store();
+    await u.init();
+    expect(u.sessions.has('practice')).toBe(false);
+    expect(u.sessions.get('quickB')?.id).toBe('q1');
+  });
+
+  it('旧形式（モード共通キー）の保存データは読み込み時にモード別へ自動移行される', async () => {
+    const { openDB } = await import('idb');
+    const db = await openDB('fe-study', 1, {
+      upgrade(d) {
+        d.createObjectStore('answers', { keyPath: 'id', autoIncrement: true });
+        d.createObjectStore('states', { keyPath: 'qid' });
+        d.createObjectStore('exams', { keyPath: 'id' });
+        d.createObjectStore('reports', { keyPath: 'id' });
+        d.createObjectStore('kv');
+      },
+    });
+    await db.put('kv', mkSession('old1', 'review', 5), 'session');
+    db.close();
+    const s = new Store();
+    await s.init();
+    expect(s.sessions.get('review')?.id).toBe('old1');
+    expect(s.session?.id).toBe('old1');
+    await flush();
+    const db2 = await openDB('fe-study', 1);
+    expect(await db2.get('kv', 'session')).toBeUndefined();
+    expect((await db2.get('kv', 'session:review'))?.id).toBe('old1');
+    db2.close();
+  });
+
+  it('モード別セッションはバックアップで往復し、旧形式バックアップ（session単体）も取り込める', async () => {
+    const withSessions = {
+      answers: [], states: [], exams: [], reports: [], settings: { ...DEFAULT_SETTINGS },
+      sessions: [mkSession('p1', 'practice', 1), mkSession('r1', 'review', 9), mkSession('p0', 'practice', 0)],
+    };
+    const b = parseBackup(JSON.stringify(makeBackup(withSessions, '1')), DEFAULT_SETTINGS);
+    // モードごとに最新の1件だけが残る
+    expect(b.data.sessions?.map((x) => x.id).sort()).toEqual(['p1', 'r1']);
+    expect(b.data.session?.id).toBe('r1');
+    const s = new Store();
+    await s.init();
+    await s.replaceAll(b.data);
+    expect(s.sessions.get('practice')?.id).toBe('p1');
+    expect(s.sessions.get('review')?.id).toBe('r1');
+    // 旧形式（sessions 無し・session のみ）
+    const old = parseBackup(JSON.stringify(makeBackup({ answers: [], states: [], exams: [], reports: [], settings: { ...DEFAULT_SETTINGS }, session: mkSession('o1', 'deep' as never, 3) }, '1')), DEFAULT_SETTINGS);
+    expect(old.data.sessions?.map((x) => x.id)).toEqual(['o1']);
+  });
+});
